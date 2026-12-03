@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build and test npm workspaces
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build --workspace apps/client
+      - run: npm run type-check --workspace apps/server
+      - run: npm run build --workspace apps/server
+      - name: Test the compiled validators
+        run: node --test apps/server/test/*.test.mjs
+  standalone:
+    name: Verify standalone lockfiles
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        directory: [apps/client, apps/server]
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ matrix.directory }}/package-lock.json
+      - run: npm ci --workspaces=false --no-audit --no-fund
+      - run: npm run build --workspaces=false
